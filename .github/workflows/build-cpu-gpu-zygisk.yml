@@ -3,6 +3,7 @@ name: Build CPU/GPU Zygisk Bridge
 on:
   workflow_dispatch:
   push:
+    branches: [main, master]
     paths:
       - 'native/cpu_gpu_spoof/**'
       - '.github/workflows/build-cpu-gpu-zygisk.yml'
@@ -14,7 +15,17 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Fetch official Zygisk API header
+        run: |
+          mkdir -p native/cpu_gpu_spoof/third_party
+          curl -fsSL https://raw.githubusercontent.com/topjohnwu/Magisk/master/native/src/core/zygisk/zygisk.hpp \
+            -o native/cpu_gpu_spoof/third_party/zygisk.hpp || \
+          curl -fsSL https://raw.githubusercontent.com/Dr-TSNG/ZygiskNext/master/module/src/zygisk.hpp \
+            -o native/cpu_gpu_spoof/third_party/zygisk.hpp
+          ls -lh native/cpu_gpu_spoof/third_party/zygisk.hpp
+
       - name: Set up Android NDK
+        id: setup-ndk
         uses: nttld/setup-ndk@v1
         with:
           ndk-version: r27c
@@ -22,10 +33,10 @@ jobs:
 
       - name: Build arm64-v8a Zygisk library
         env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
+          echo "NDK=$ANDROID_NDK_HOME"
           cd native/cpu_gpu_spoof
-          chmod +x build-ndk.sh || true
           cmake -S . -B build-arm64 \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a \
