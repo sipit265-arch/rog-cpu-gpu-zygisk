@@ -1,5 +1,13 @@
 #include <android/log.h>
+#include <sys/sysmacros.h>
+#include <sys/types.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <string>
+#include <unordered_set>
+#include <vector>
 
 #include "config.hpp"
 #include "cpu_mount.hpp"
@@ -14,6 +22,11 @@
 
 namespace {
 constexpr const char* kTag = "RogCpuGpuSpoof";
+
+struct MappedLib {
+    dev_t dev;
+    ino_t inode;
+};
 
 void set_build_string_field(JNIEnv* env, jclass cls, const char* field_name, const char* value) {
     if (!env || !cls || !field_name || !value) return;
@@ -36,7 +49,35 @@ void apply_build_soc_overrides(JNIEnv* env, const rog::spoof::AppSpoofConfig& cf
     set_build_string_field(env, cls, "HARDWARE", cid.hardware);
     set_build_string_field(env, cls, "BOARD", cid.board);
     env->DeleteLocalRef(cls);
-    __android_log_print(ANDROID_LOG_INFO, kTag, "Applied Build.SOC spoof for %s: %s", cfg.package_name.c_str(), cid.soc_model);
+    __android_log_print(ANDROID_LOG_INFO, kTag, "Applied Build.SOC spoof for %s: %s",
+                        cfg.package_name.c_str(), cid.soc_model);
+}
+
+std::vector<MappedLib> collect_loaded_libs() {
+    std::vector<MappedLib> out;
+    std::unordered_set<unsigned long long> seen;
+    FILE* fp = std::fopen("/proc/self/maps", "r");
+    if (!fp) return out;
+
+    char line[1024];
+    while (std::fgets(line, sizeof(line), fp)) {
+        // Parse: start-end perms offset dev_major:dev_minor inode pathname
+        char perms[8] = {};
+        unsigned int maj = 0, min = 0;
+        unsigned long long inode = 0;
+        char path[512] = {};
+        int matched = std::sscanf(line, "%*lx-%*lx %7s %*lx %x:%x %llu %511[^\n]",
+                                  perms, &maj, &min, &inode, path);
+        if (matched < 5 || inode == 0) continue;
+        // Skip our own Zygisk module and non-ELF mappings.
+        if (std::strstr(path, "rog_cpu_gpu_spoof") != nullptr) continue;
+        if (std::strstr(path, ".so") == nullptr) continue;
+        if (seen.insert(inode).second) {
+            out.push_back({makedev(maj, min), static_cast<ino_t>(inode)});
+        }
+    }
+    std::fclose(fp);
+    return out;
 }
 }  // namespace
 
@@ -81,30 +122,36 @@ public:
             apply_build_soc_overrides(env_, active_cfg_);
         }
 
-        bool need_commit = false;
-        if (active_cfg_.has_cpu_spoof()) {
-            api_->pltHookRegister(".*\\.so$", "__system_property_get",
-                                  rog::spoof::get_hook_sys_prop_get(),
-                                  rog::spoof::get_orig_sys_prop_get_slot());
-            need_commit = true;
-        }
-        if (active_cfg_.has_gpu_spoof()) {
-            api_->pltHookRegister(".*\\.so$", "glGetString",
-                                  rog::spoof::get_hook_glGetString(),
-                                  rog::spoof::get_orig_glGetString_slot());
-            api_->pltHookRegister(".*\\.so$", "eglGetProcAddress",
-                                  rog::spoof::get_hook_eglGetProcAddress(),
-                                  rog::spoof::get_orig_eglGetProcAddress_slot());
-            if (!active_cfg_.novk) {
-                api_->pltHookRegister(".*\\.so$", "vkGetPhysicalDeviceProperties",
-                                      rog::spoof::get_hook_vkGetPhysicalDeviceProperties(),
-                                      rog::spoof::get_orig_vkGetPhysicalDeviceProperties_slot());
+        auto libs = collect_loaded_libs();
+        size_t reg_count = 0;
+        for (const auto& lib : libs) {
+            if (active_cfg_.has_cpu_spoof()) {
+                api_->pltHookRegister(lib.dev, lib.inode, "__system_property_get",
+                                      rog::spoof::get_hook_sys_prop_get(),
+                                      rog::spoof::get_orig_sys_prop_get_slot());
+                ++reg_count;
             }
-            need_commit = true;
+            if (active_cfg_.has_gpu_spoof()) {
+                api_->pltHookRegister(lib.dev, lib.inode, "glGetString",
+                                      rog::spoof::get_hook_glGetString(),
+                                      rog::spoof::get_orig_glGetString_slot());
+                api_->pltHookRegister(lib.dev, lib.inode, "eglGetProcAddress",
+                                      rog::spoof::get_hook_eglGetProcAddress(),
+                                      rog::spoof::get_orig_eglGetProcAddress_slot());
+                reg_count += 2;
+                if (!active_cfg_.novk) {
+                    api_->pltHookRegister(lib.dev, lib.inode, "vkGetPhysicalDeviceProperties",
+                                          rog::spoof::get_hook_vkGetPhysicalDeviceProperties(),
+                                          rog::spoof::get_orig_vkGetPhysicalDeviceProperties_slot());
+                    ++reg_count;
+                }
+            }
         }
-        if (need_commit) {
+        if (reg_count > 0) {
             bool ok = api_->pltHookCommit();
-            __android_log_print(ANDROID_LOG_INFO, kTag, "Zygisk PLT hooks commit=%d for %s", ok ? 1 : 0, active_cfg_.package_name.c_str());
+            __android_log_print(ANDROID_LOG_INFO, kTag,
+                                "Zygisk PLT hooks commit=%d (libs=%zu, regs=%zu) for %s",
+                                ok ? 1 : 0, libs.size(), reg_count, active_cfg_.package_name.c_str());
         }
     }
 
