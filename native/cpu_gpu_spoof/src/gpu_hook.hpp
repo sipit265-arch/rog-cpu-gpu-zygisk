@@ -4,14 +4,11 @@
 
 namespace rog::spoof {
 
-// Installs OpenGL (glGetString) and optional Vulkan (vkGetPhysicalDeviceProperties)
-// spoof hooks for the current app process.
-//
-// WARNING:
-// - Resident inline GPU hooks are detectable by anti-cheat systems.
-// - On ARMv8.5 / Android 16+ devices with BTI/PAC enabled, any trampoline library
-//   wired into install_inline_hook() MUST preserve landing instructions (BTI c/jc)
-//   and avoid leaving RWX memory mappings behind to prevent SIGILL crashes.
+// Installs per-app __system_property_get hooks (ro.soc.*, ro.board.platform, ro.hardware, etc.).
+void install_prop_hooks(const AppSpoofConfig& cfg);
+
+// Installs OpenGL ES (glGetString / eglGetProcAddress) and Vulkan (vkGetPhysicalDeviceProperties)
+// inline hooks for the current app process. Respects cfg.novk.
 void install_gpu_hooks(const AppSpoofConfig& cfg);
 
 }  // namespace rog::spoof

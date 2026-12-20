@@ -1,6 +1,5 @@
 #include <android/log.h>
 
-#include <cstring>
 #include <string>
 
 #include "config.hpp"
@@ -17,36 +16,10 @@
 namespace {
 constexpr const char* kTag = "RogCpuGpuSpoof";
 
-struct SocIdentity {
-    const char* manufacturer;
-    const char* model;
-    const char* hardware;
-};
-
-SocIdentity resolve_soc(const std::string& preset) {
-    if (preset == "sd8e_g5")      return {"Qualcomm", "SM8850", "qcom"};
-    if (preset == "sd8e")         return {"Qualcomm", "SM8750-AB", "qcom"};
-    if (preset == "sd8g3")        return {"Qualcomm", "SM8650", "qcom"};
-    if (preset == "sd8g2")        return {"Qualcomm", "SM8550", "qcom"};
-    if (preset == "d9400p")       return {"Mediatek", "MT6991+", "mt6991"};
-    if (preset == "d9400")        return {"Mediatek", "MT6991", "mt6991"};
-    if (preset == "d9300")        return {"Mediatek", "MT6989", "mt6989"};
-    if (preset == "d8350")        return {"Mediatek", "MT6897", "mt6897"};
-    if (preset == "kirin9030pro") return {"HiSilicon", "Kirin 9030 Pro", "kirin9030"};
-    if (preset == "kirin9020")    return {"HiSilicon", "Kirin 9020", "kirin9020"};
-    if (preset == "kirin9000s")   return {"HiSilicon", "Kirin 9000S", "kirin9000s"};
-    if (preset == "kirin9000")    return {"HiSilicon", "Kirin 9000", "kirin9000"};
-    if (preset == "xring_o1")     return {"Xiaomi", "Xring O1", "xring_o1"};
-    if (preset == "xring_o3")     return {"Xiaomi", "Xring O3", "xring_o3"};
-    if (preset == "ex2400")       return {"Samsung", "Exynos 2400", "s5e9945"};
-    if (preset == "a18pro")       return {"Apple", "A18 Pro", "t8140"};
-    return {nullptr, nullptr, nullptr};
-}
-
-void set_build_field(JNIEnv* env, jclass cls, const char* name, const char* value) {
-    if (!env || !cls || !name || !value) return;
-    jfieldID fid = env->GetStaticFieldID(cls, name, "Ljava/lang/String;");
-    if (!fid || env->ExceptionCheck()) {
+void set_build_string_field(JNIEnv* env, jclass cls, const char* field_name, const char* value) {
+    if (!env || !cls || !field_name || !value) return;
+    jfieldID fid = env->GetStaticFieldID(cls, field_name, "Ljava/lang/String;");
+    if (!fid) {
         env->ExceptionClear();
         return;
     }
@@ -57,7 +30,34 @@ void set_build_field(JNIEnv* env, jclass cls, const char* name, const char* valu
     }
     env->SetStaticObjectField(cls, fid, jval);
     env->DeleteLocalRef(jval);
-    if (env->ExceptionCheck()) env->ExceptionClear();
+}
+
+void apply_build_soc_overrides(JNIEnv* env, const rog::spoof::AppSpoofConfig& cfg) {
+    if (!env || !cfg.has_cpu_spoof()) return;
+    rog::spoof::CpuIdentity cid = rog::spoof::resolve_cpu_identity(cfg.cpu_preset);
+    if (!cid.soc_model) return;
+
+    jclass build_cls = env->FindClass("android/os/Build");
+    if (!build_cls) {
+        env->ExceptionClear();
+        return;
+    }
+
+    set_build_string_field(env, build_cls, "SOC_MODEL", cid.soc_model);
+    set_build_string_field(env, build_cls, "SOC_MANUFACTURER", cid.soc_manufacturer);
+    set_build_string_field(env, build_cls, "HARDWARE", cid.hardware);
+    set_build_string_field(env, build_cls, "BOARD", cid.board);
+    env->DeleteLocalRef(build_cls);
+
+    __android_log_print(
+        ANDROID_LOG_INFO,
+        kTag,
+        "Applied Build.SOC spoof for %s: %s (board=%s, hw=%s)",
+        cfg.package_name.c_str(),
+        cid.soc_model,
+        cid.board ? cid.board : "",
+        cid.hardware ? cid.hardware : ""
+    );
 }
 }  // namespace
 
@@ -78,6 +78,7 @@ public:
         std::string pkg(raw_pkg);
         env_->ReleaseStringUTFChars(args->nice_name, raw_pkg);
 
+        // Strip process suffix (e.g., "com.example.app:remote" -> "com.example.app").
         auto colon = pkg.find(':');
         if (colon != std::string::npos) pkg.resize(colon);
 
@@ -90,11 +91,13 @@ public:
         active_cfg_ = cfg;
         has_active_ = true;
 
+        // Apply per-app /proc/cpuinfo bind mount inside isolated app mount namespace.
         if (active_cfg_.has_cpu_spoof()) {
             rog::spoof::mount_cpuinfo_override(active_cfg_.cpu_preset);
         }
 
-        if (!active_cfg_.has_gpu_spoof() && !active_cfg_.has_cpu_spoof()) {
+        // Unload cleanly only when neither CPU nor GPU spoof is enabled for this app.
+        if (!active_cfg_.has_cpu_spoof() && !active_cfg_.has_gpu_spoof()) {
             api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
         }
     }
@@ -102,29 +105,15 @@ public:
     void postAppSpecialize(const zygisk::AppSpecializeArgs*) override {
         if (!has_active_) return;
 
-        if (active_cfg_.has_cpu_spoof() && env_) {
-            SocIdentity soc = resolve_soc(active_cfg_.cpu_preset);
-            if (soc.model) {
-                jclass build_cls = env_->FindClass("android/os/Build");
-                if (build_cls && !env_->ExceptionCheck()) {
-                    set_build_field(env_, build_cls, "SOC_MANUFACTURER", soc.manufacturer);
-                    set_build_field(env_, build_cls, "SOC_MODEL", soc.model);
-                    set_build_field(env_, build_cls, "HARDWARE", soc.hardware);
-                    env_->DeleteLocalRef(build_cls);
-                    __android_log_print(
-                        ANDROID_LOG_INFO, kTag,
-                        "Applied Build.SOC spoof for %s: %s %s",
-                        active_cfg_.package_name.c_str(), soc.manufacturer, soc.model
-                    );
-                } else {
-                    env_->ExceptionClear();
-                }
-            }
+        if (active_cfg_.has_cpu_spoof()) {
+            apply_build_soc_overrides(env_, active_cfg_);
+            rog::spoof::install_prop_hooks(active_cfg_);
         }
 
         if (active_cfg_.has_gpu_spoof()) {
             __android_log_print(
-                ANDROID_LOG_INFO, kTag,
+                ANDROID_LOG_INFO,
+                kTag,
                 "Activating GPU spoof for %s (preset=%s, novk=%d)",
                 active_cfg_.package_name.c_str(),
                 active_cfg_.gpu_preset.c_str(),
@@ -145,6 +134,6 @@ REGISTER_ZYGISK_MODULE(RogCpuGpuSpoofModule)
 
 #else
 extern "C" void rog_cpu_gpu_spoof_stub_init() {
-    __android_log_print(ANDROID_LOG_INFO, kTag, "Built without zygisk.hpp header.");
+    __android_log_print(ANDROID_LOG_INFO, kTag, "Built without zygisk.hpp header; place zygisk.hpp in third_party/ to build module.");
 }
 #endif
