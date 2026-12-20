@@ -15,27 +15,12 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Fetch Zygisk API header and Dobby
+      - name: Fetch official Zygisk API header
         run: |
           mkdir -p native/cpu_gpu_spoof/third_party
           curl -fsSL https://raw.githubusercontent.com/topjohnwu/zygisk-module-sample/master/module/jni/zygisk.hpp \
             -o native/cpu_gpu_spoof/third_party/zygisk.hpp
-          if [ ! -d native/cpu_gpu_spoof/third_party/Dobby ]; then
-            git clone --depth 1 https://github.com/xiaocongyu66/dobby.git native/cpu_gpu_spoof/third_party/Dobby
-          fi
-          python3 - << 'PYEOF'
-          import re, pathlib
-          for p in pathlib.Path('native/cpu_gpu_spoof/third_party/Dobby/source').rglob('*.asm'):
-              s = p.read_text(encoding='utf-8')
-              if '@PAGE' in s:
-                  s2 = re.sub(r'([A-Za-z0-9_()]+)@PAGEOFF', r':lo12:\1', s)
-                  s2 = re.sub(r'([A-Za-z0-9_()]+)@PAGE', r'\1', s2)
-                  p.write_text(s2, encoding='utf-8')
-                  print('Patched', p)
-          PYEOF
-          # Force Dobby to build as a static archive so unused Breakpoint symbols are not linked
-          sed -i 's/add_library(dobby SHARED/add_library(dobby STATIC/g; s/add_library(\${PROJECT_NAME} SHARED/add_library(\${PROJECT_NAME} STATIC/g' native/cpu_gpu_spoof/third_party/Dobby/CMakeLists.txt
-          ls -lh native/cpu_gpu_spoof/third_party/zygisk.hpp native/cpu_gpu_spoof/third_party/Dobby/CMakeLists.txt
+          ls -lh native/cpu_gpu_spoof/third_party/zygisk.hpp
 
       - name: Set up Android NDK
         id: setup-ndk
@@ -44,18 +29,16 @@ jobs:
           ndk-version: r27c
           local-cache: false
 
-      - name: Build arm64-v8a Zygisk library (with Dobby hooks)
+      - name: Build arm64-v8a Zygisk library (Zygisk PLT hooks)
         run: |
           NDK="${{ steps.setup-ndk.outputs.ndk-path }}"
-          echo "NDK=$NDK"
           cd native/cpu_gpu_spoof
           cmake -S . -B build-arm64 \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-26 \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DROG_WITH_DOBBY=ON
-          cmake --build build-arm64 -j"$(nproc)" --target rog_cpu_gpu_spoof
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-arm64 -j"$(nproc)"
           mkdir -p out/zygisk
           cp -f build-arm64/librog_cpu_gpu_spoof.so out/zygisk/arm64-v8a.so
           ls -lh out/zygisk/

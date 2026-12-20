@@ -4,11 +4,14 @@
 
 namespace rog::spoof {
 
-// Installs per-app __system_property_get hooks (ro.soc.*, ro.board.platform, ro.hardware, etc.).
-void install_prop_hooks(const AppSpoofConfig& cfg);
-
-// Installs OpenGL ES (glGetString / eglGetProcAddress) and Vulkan (vkGetPhysicalDeviceProperties)
-// inline hooks for the current app process. Respects cfg.novk.
-void install_gpu_hooks(const AppSpoofConfig& cfg);
+void set_active_spoof_config(const AppSpoofConfig& cfg);
+void* get_hook_glGetString();
+void* get_hook_eglGetProcAddress();
+void* get_hook_vkGetPhysicalDeviceProperties();
+void* get_hook_sys_prop_get();
+void** get_orig_glGetString_slot();
+void** get_orig_eglGetProcAddress_slot();
+void** get_orig_vkGetPhysicalDeviceProperties_slot();
+void** get_orig_sys_prop_get_slot();
 
 }  // namespace rog::spoof
