@@ -23,6 +23,11 @@ jobs:
           if [ ! -d native/cpu_gpu_spoof/third_party/Dobby ]; then
             git clone --depth 1 https://github.com/jmpews/Dobby.git native/cpu_gpu_spoof/third_party/Dobby
           fi
+          # Fix Mach-O @PAGE/@PAGEOFF syntax in Dobby ARM64 asm for Android ELF Clang
+          for f in native/cpu_gpu_spoof/third_party/Dobby/source/TrampolineBridge/ClosureTrampolineBridge/arm64/*.asm; do
+            [ -f "$f" ] || continue
+            sed -i 's/\([A-Za-z_][A-Za-z0-9_]*\)@PAGEOFF/:lo12:\1/g; s/\([A-Za-z_][A-Za-z0-9_]*\)@PAGE/\1/g' "$f"
+          done
           ls -lh native/cpu_gpu_spoof/third_party/zygisk.hpp native/cpu_gpu_spoof/third_party/Dobby/CMakeLists.txt
 
       - name: Set up Android NDK
