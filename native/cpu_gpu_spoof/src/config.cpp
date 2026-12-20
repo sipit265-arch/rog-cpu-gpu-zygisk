@@ -7,7 +7,7 @@
 namespace rog::spoof {
 
 namespace {
-constexpr const char* kConfigPath = "/data/adb/rog_manager/rog/cpu_gpu_spoof.conf";
+constexpr const char* kConfigPath = "/data/adb/rog_manager/rog/config/cpu_gpu_spoof.conf";
 }  // namespace
 
 bool load_config_for_package(const std::string& package_name, AppSpoofConfig& out) {
