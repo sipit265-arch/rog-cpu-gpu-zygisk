@@ -26,6 +26,7 @@ constexpr const char* kTag = "RogCpuGpuSpoof";
 struct MappedLib {
     dev_t dev;
     ino_t inode;
+    std::string path;
 };
 
 void set_build_string_field(JNIEnv* env, jclass cls, const char* field_name, const char* value) {
@@ -53,7 +54,22 @@ void apply_build_soc_overrides(JNIEnv* env, const rog::spoof::AppSpoofConfig& cf
                         cfg.package_name.c_str(), cid.soc_model);
 }
 
-std::vector<MappedLib> collect_loaded_libs() {
+bool is_target_lib(const char* path) {
+    if (!path) return false;
+    if (std::strstr(path, "rog_cpu_gpu_spoof") != nullptr) return false;
+    if (std::strstr(path, ".so") == nullptr) return false;
+    return std::strstr(path, "libandroid_runtime.so") != nullptr ||
+           std::strstr(path, "libhwui.so") != nullptr ||
+           std::strstr(path, "libEGL.so") != nullptr ||
+           std::strstr(path, "libGLESv2.so") != nullptr ||
+           std::strstr(path, "libGLESv3.so") != nullptr ||
+           std::strstr(path, "libvulkan.so") != nullptr ||
+           std::strstr(path, "libnativehelper.so") != nullptr ||
+           std::strstr(path, "libbase.so") != nullptr ||
+           std::strstr(path, "/data/app/") != nullptr;
+}
+
+std::vector<MappedLib> collect_target_libs() {
     std::vector<MappedLib> out;
     std::unordered_set<unsigned long long> seen;
     FILE* fp = std::fopen("/proc/self/maps", "r");
@@ -61,7 +77,6 @@ std::vector<MappedLib> collect_loaded_libs() {
 
     char line[1024];
     while (std::fgets(line, sizeof(line), fp)) {
-        // Parse: start-end perms offset dev_major:dev_minor inode pathname
         char perms[8] = {};
         unsigned int maj = 0, min = 0;
         unsigned long long inode = 0;
@@ -69,11 +84,9 @@ std::vector<MappedLib> collect_loaded_libs() {
         int matched = std::sscanf(line, "%*lx-%*lx %7s %*lx %x:%x %llu %511[^\n]",
                                   perms, &maj, &min, &inode, path);
         if (matched < 5 || inode == 0) continue;
-        // Skip our own Zygisk module and non-ELF mappings.
-        if (std::strstr(path, "rog_cpu_gpu_spoof") != nullptr) continue;
-        if (std::strstr(path, ".so") == nullptr) continue;
+        if (!is_target_lib(path)) continue;
         if (seen.insert(inode).second) {
-            out.push_back({makedev(maj, min), static_cast<ino_t>(inode)});
+            out.push_back({makedev(maj, min), static_cast<ino_t>(inode), path});
         }
     }
     std::fclose(fp);
@@ -122,14 +135,16 @@ public:
             apply_build_soc_overrides(env_, active_cfg_);
         }
 
-        auto libs = collect_loaded_libs();
-        size_t reg_count = 0;
+        auto libs = collect_target_libs();
+        size_t ok_libs = 0;
+        size_t fail_libs = 0;
         for (const auto& lib : libs) {
+            bool reg = false;
             if (active_cfg_.has_cpu_spoof()) {
                 api_->pltHookRegister(lib.dev, lib.inode, "__system_property_get",
                                       rog::spoof::get_hook_sys_prop_get(),
                                       rog::spoof::get_orig_sys_prop_get_slot());
-                ++reg_count;
+                reg = true;
             }
             if (active_cfg_.has_gpu_spoof()) {
                 api_->pltHookRegister(lib.dev, lib.inode, "glGetString",
@@ -138,21 +153,24 @@ public:
                 api_->pltHookRegister(lib.dev, lib.inode, "eglGetProcAddress",
                                       rog::spoof::get_hook_eglGetProcAddress(),
                                       rog::spoof::get_orig_eglGetProcAddress_slot());
-                reg_count += 2;
                 if (!active_cfg_.novk) {
                     api_->pltHookRegister(lib.dev, lib.inode, "vkGetPhysicalDeviceProperties",
                                           rog::spoof::get_hook_vkGetPhysicalDeviceProperties(),
                                           rog::spoof::get_orig_vkGetPhysicalDeviceProperties_slot());
-                    ++reg_count;
+                }
+                reg = true;
+            }
+            if (reg) {
+                if (api_->pltHookCommit()) {
+                    ++ok_libs;
+                } else {
+                    ++fail_libs;
                 }
             }
         }
-        if (reg_count > 0) {
-            bool ok = api_->pltHookCommit();
-            __android_log_print(ANDROID_LOG_INFO, kTag,
-                                "Zygisk PLT hooks commit=%d (libs=%zu, regs=%zu) for %s",
-                                ok ? 1 : 0, libs.size(), reg_count, active_cfg_.package_name.c_str());
-        }
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+                            "Zygisk PLT per-lib commit: ok=%zu fail=%zu (targets=%zu) for %s",
+                            ok_libs, fail_libs, libs.size(), active_cfg_.package_name.c_str());
     }
 
 private:
