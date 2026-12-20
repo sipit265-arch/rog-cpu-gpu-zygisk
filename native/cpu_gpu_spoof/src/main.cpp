@@ -66,6 +66,7 @@ bool is_target_lib(const char* path) {
            std::strstr(path, "libvulkan.so") != nullptr ||
            std::strstr(path, "libnativehelper.so") != nullptr ||
            std::strstr(path, "libbase.so") != nullptr ||
+           std::strstr(path, "libart.so") != nullptr ||
            std::strstr(path, "/data/app/") != nullptr;
 }
 
@@ -136,15 +137,14 @@ public:
         }
 
         auto libs = collect_target_libs();
-        size_t ok_libs = 0;
-        size_t fail_libs = 0;
         for (const auto& lib : libs) {
-            bool reg = false;
             if (active_cfg_.has_cpu_spoof()) {
                 api_->pltHookRegister(lib.dev, lib.inode, "__system_property_get",
                                       rog::spoof::get_hook_sys_prop_get(),
                                       rog::spoof::get_orig_sys_prop_get_slot());
-                reg = true;
+                api_->pltHookRegister(lib.dev, lib.inode, "__system_property_read_callback",
+                                      rog::spoof::get_hook_sys_prop_read_callback(),
+                                      rog::spoof::get_orig_sys_prop_read_callback_slot());
             }
             if (active_cfg_.has_gpu_spoof()) {
                 api_->pltHookRegister(lib.dev, lib.inode, "glGetString",
@@ -158,19 +158,12 @@ public:
                                           rog::spoof::get_hook_vkGetPhysicalDeviceProperties(),
                                           rog::spoof::get_orig_vkGetPhysicalDeviceProperties_slot());
                 }
-                reg = true;
-            }
-            if (reg) {
-                if (api_->pltHookCommit()) {
-                    ++ok_libs;
-                } else {
-                    ++fail_libs;
-                }
             }
         }
+        api_->pltHookCommit();
         __android_log_print(ANDROID_LOG_INFO, kTag,
-                            "Zygisk PLT per-lib commit: ok=%zu fail=%zu (targets=%zu) for %s",
-                            ok_libs, fail_libs, libs.size(), active_cfg_.package_name.c_str());
+                            "Zygisk PLT hooks committed across %zu target libs for %s",
+                            libs.size(), active_cfg_.package_name.c_str());
     }
 
 private:
