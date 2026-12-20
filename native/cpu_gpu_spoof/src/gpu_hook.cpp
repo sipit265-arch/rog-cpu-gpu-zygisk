@@ -113,8 +113,7 @@ int hook_sys_prop_get(const char* name, char* value) {
 bool install_inline_hook(void* target, void* replacement, void** orig_out, const char* symbol_name) {
     if (!target || !replacement || !orig_out) return false;
 #if defined(ROG_WITH_DOBBY)
-    int rc = DobbyHook(target, reinterpret_cast<dobby_dummy_func_t>(replacement),
-                       reinterpret_cast<dobby_dummy_func_t*>(orig_out));
+    int rc = DobbyHook(target, replacement, orig_out);
     if (rc == 0) {
         __android_log_print(ANDROID_LOG_INFO, kTag, "Dobby hook installed for %s", symbol_name);
         return true;
