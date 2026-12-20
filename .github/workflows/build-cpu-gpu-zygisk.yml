@@ -18,7 +18,7 @@ jobs:
       - name: Fetch official Zygisk API header
         run: |
           mkdir -p native/cpu_gpu_spoof/third_party
-          curl -fsSL https://raw.githubusercontent.com/topjohnwu/Magisk/master/native/src/core/zygisk/zygisk.hpp \
+          curl -fsSL https://raw.githubusercontent.com/topjohnwu/zygisk-module-sample/master/module/jni/zygisk.hpp \
             -o native/cpu_gpu_spoof/third_party/zygisk.hpp || \
           curl -fsSL https://raw.githubusercontent.com/Dr-TSNG/ZygiskNext/master/module/src/zygisk.hpp \
             -o native/cpu_gpu_spoof/third_party/zygisk.hpp
