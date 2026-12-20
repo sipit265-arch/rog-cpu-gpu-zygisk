@@ -21,7 +21,7 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/topjohnwu/zygisk-module-sample/master/module/jni/zygisk.hpp \
             -o native/cpu_gpu_spoof/third_party/zygisk.hpp
           if [ ! -d native/cpu_gpu_spoof/third_party/Dobby ]; then
-            git clone --depth 1 https://github.com/jmpews/Dobby.git native/cpu_gpu_spoof/third_party/Dobby
+            git clone --depth 1 https://github.com/xiaocongyu66/dobby.git native/cpu_gpu_spoof/third_party/Dobby
           fi
           python3 - << 'PYEOF'
           import re, pathlib
