@@ -6,9 +6,9 @@ namespace rog::spoof {
 
 struct AppSpoofConfig {
     std::string package_name;
-    std::string cpu_preset;     // "stock" or preset id (e.g. "sd8e_g5", "a18pro")
-    std::string gpu_preset;     // "stock" or preset id (e.g. "adreno840", "immortalis_g925")
-    bool novk = false;          // true = spoof OpenGL only, leave Vulkan untouched
+    std::string cpu_preset;
+    std::string gpu_preset;
+    bool novk = false;
     bool enabled = false;
 
     bool has_cpu_spoof() const { return enabled && !cpu_preset.empty() && cpu_preset != "stock"; }
@@ -22,6 +22,8 @@ struct CpuIdentity {
     const char* board;
     const char* platform;
     const char* chipname;
+    const char* soc_id;
+    const char* soc_family;
 };
 
 struct GpuIdentity {
@@ -31,13 +33,8 @@ struct GpuIdentity {
     unsigned int vendor_id;
 };
 
-// Loads per-app config from /data/adb/rog_manager/rog/config/cpu_gpu_spoof.conf.
 bool load_config_for_package(const std::string& package_name, AppSpoofConfig& out);
-
-// Maps CPU preset IDs (matching cpu_gpu_spoof.sh) to SoC/Build/property identities.
 CpuIdentity resolve_cpu_identity(const std::string& cpu_preset);
-
-// Maps GPU preset IDs (matching cpu_gpu_spoof.sh and MainActivity.kt) to GPU strings.
 GpuIdentity resolve_gpu_identity(const std::string& gpu_preset);
 
 }  // namespace rog::spoof

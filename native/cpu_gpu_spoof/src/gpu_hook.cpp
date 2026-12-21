@@ -28,7 +28,7 @@ using SysPropGetFn = int (*)(const char* name, char* value);
 using SysPropCallback = void (*)(void* cookie, const char* name, const char* value, uint32_t serial);
 using SysPropReadCallbackFn = void (*)(const prop_info* pi, SysPropCallback callback, void* cookie);
 
-CpuIdentity g_active_cpu{nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+CpuIdentity g_active_cpu{nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 GpuIdentity g_active_gpu{nullptr, nullptr, nullptr, 0};
 
 GlGetStringFn g_orig_glGetString = nullptr;
@@ -46,6 +46,9 @@ const char* lookup_spoof_prop(const char* name) {
     if (std::strcmp(name, "ro.hardware.chipname") == 0) return g_active_cpu.chipname;
     if (std::strcmp(name, "ro.product.board") == 0) return g_active_cpu.board;
     if (std::strcmp(name, "ro.boot.hardware") == 0) return g_active_cpu.hardware;
+    if (std::strcmp(name, "ro.vendor.qti.soc_model") == 0) return g_active_cpu.soc_model;
+    if (std::strcmp(name, "ro.vendor.qti.soc_name") == 0) return g_active_cpu.chipname;
+    if (std::strcmp(name, "ro.boot.soc_model") == 0) return g_active_cpu.soc_model;
     return nullptr;
 }
 
