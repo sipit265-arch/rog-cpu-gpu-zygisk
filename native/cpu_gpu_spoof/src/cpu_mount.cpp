@@ -65,6 +65,8 @@ bool mount_cpuinfo_override(const std::string& cpu_preset) {
         ok = true;
     }
 
+    // Always attempt Qualcomm sysfs soc0 bind mounts (used directly by DevCheck Pro),
+    // even if /proc/cpuinfo was already mounted or failed in this namespace.
     ok |= try_bind_mount(dir + "/" + cpu_preset + ".soc0_machine", "/sys/devices/soc0/machine", "soc0/machine");
     ok |= try_bind_mount(dir + "/" + cpu_preset + ".soc0_soc_id", "/sys/devices/soc0/soc_id", "soc0/soc_id");
     ok |= try_bind_mount(dir + "/" + cpu_preset + ".soc0_family", "/sys/devices/soc0/family", "soc0/family");

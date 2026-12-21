@@ -9,6 +9,7 @@ set(ZYGISK_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party" CACHE PATH "Dir
 add_library(rog_cpu_gpu_spoof SHARED
     src/config.cpp
     src/cpu_mount.cpp
+    src/device_faker.cpp
     src/gpu_hook.cpp
     src/main.cpp
 )
