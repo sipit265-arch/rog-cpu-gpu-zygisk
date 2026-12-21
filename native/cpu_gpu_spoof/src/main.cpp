@@ -1,7 +1,9 @@
 #include <android/log.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
+#include <unistd.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -29,6 +31,95 @@ struct MappedLib {
     ino_t inode;
     std::string path;
 };
+
+bool write_all(int fd, const void* buf, size_t len) {
+    const uint8_t* p = static_cast<const uint8_t*>(buf);
+    while (len > 0) {
+        ssize_t n = ::write(fd, p, len);
+        if (n <= 0) return false;
+        p += static_cast<size_t>(n);
+        len -= static_cast<size_t>(n);
+    }
+    return true;
+}
+
+bool read_all(int fd, void* buf, size_t len) {
+    uint8_t* p = static_cast<uint8_t*>(buf);
+    while (len > 0) {
+        ssize_t n = ::read(fd, p, len);
+        if (n <= 0) return false;
+        p += static_cast<size_t>(n);
+        len -= static_cast<size_t>(n);
+    }
+    return true;
+}
+
+bool write_str(int fd, const std::string& s) {
+    uint32_t len = static_cast<uint32_t>(s.size());
+    if (!write_all(fd, &len, sizeof(len))) return false;
+    return len == 0 || write_all(fd, s.data(), len);
+}
+
+bool read_str(int fd, std::string& s) {
+    uint32_t len = 0;
+    if (!read_all(fd, &len, sizeof(len))) return false;
+    if (len > 4096) return false;
+    s.assign(len, '\0');
+    return len == 0 || read_all(fd, s.data(), len);
+}
+
+bool write_bool(int fd, bool v) {
+    uint8_t b = v ? 1 : 0;
+    return write_all(fd, &b, sizeof(b));
+}
+
+bool read_bool(int fd, bool& v) {
+    uint8_t b = 0;
+    if (!read_all(fd, &b, sizeof(b))) return false;
+    v = (b != 0);
+    return true;
+}
+
+void rog_companion_handler(int fd) {
+    std::string pkg;
+    if (!read_str(fd, pkg) || pkg.empty()) {
+        ::close(fd);
+        return;
+    }
+
+    rog::faker::DeviceFakerConfig fcfg;
+    bool has_faker = rog::faker::load_device_faker_for_package(pkg, fcfg);
+
+    rog::spoof::AppSpoofConfig cfg;
+    bool has_cpu_gpu = rog::spoof::load_config_for_package(pkg, cfg) && cfg.enabled &&
+                       (cfg.has_cpu_spoof() || cfg.has_gpu_spoof());
+
+    bool ok = true;
+    ok = ok && write_bool(fd, has_faker);
+    if (has_faker) {
+        ok = ok && write_str(fd, fcfg.package_name);
+        ok = ok && write_str(fd, fcfg.manufacturer);
+        ok = ok && write_str(fd, fcfg.brand);
+        ok = ok && write_str(fd, fcfg.market_name);
+        ok = ok && write_str(fd, fcfg.model);
+        ok = ok && write_str(fd, fcfg.device);
+        ok = ok && write_str(fd, fcfg.product);
+        ok = ok && write_str(fd, fcfg.fingerprint);
+        ok = ok && write_str(fd, fcfg.build_id);
+    }
+
+    ok = ok && write_bool(fd, has_cpu_gpu);
+    if (has_cpu_gpu) {
+        ok = ok && write_str(fd, cfg.package_name);
+        ok = ok && write_str(fd, cfg.cpu_preset);
+        ok = ok && write_str(fd, cfg.gpu_preset);
+        ok = ok && write_bool(fd, cfg.novk);
+        ok = ok && write_bool(fd, cfg.enabled);
+    }
+
+    (void)ok;
+    ::close(fd);
+}
 
 void set_build_string_field(JNIEnv* env, jclass cls, const char* field_name, const char* value) {
     if (!env || !cls || !field_name || !value || value[0] == '\0') return;
@@ -136,20 +227,51 @@ public:
         auto colon = pkg.find(':');
         if (colon != std::string::npos) pkg.resize(colon);
 
-        rog::faker::DeviceFakerConfig fcfg;
-        if (rog::faker::load_device_faker_for_package(pkg, fcfg)) {
-            faker_cfg_ = fcfg;
-            has_faker_ = true;
+        int fd = api_->connectCompanion();
+        if (fd < 0) {
+            __android_log_print(ANDROID_LOG_WARN, kTag,
+                                "connectCompanion failed for %s (fd=%d)", pkg.c_str(), fd);
+            api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
+            return;
         }
 
-        rog::spoof::AppSpoofConfig cfg;
-        if (rog::spoof::load_config_for_package(pkg, cfg) && cfg.enabled &&
-            (cfg.has_cpu_spoof() || cfg.has_gpu_spoof())) {
-            active_cfg_ = cfg;
-            has_cpu_gpu_ = true;
-            if (active_cfg_.has_cpu_spoof()) {
-                rog::spoof::mount_cpuinfo_override(active_cfg_.cpu_preset);
+        bool ok = write_str(fd, pkg);
+        bool r_faker = false;
+        if (ok && read_bool(fd, r_faker) && r_faker) {
+            rog::faker::DeviceFakerConfig fcfg;
+            ok = ok && read_str(fd, fcfg.package_name);
+            ok = ok && read_str(fd, fcfg.manufacturer);
+            ok = ok && read_str(fd, fcfg.brand);
+            ok = ok && read_str(fd, fcfg.market_name);
+            ok = ok && read_str(fd, fcfg.model);
+            ok = ok && read_str(fd, fcfg.device);
+            ok = ok && read_str(fd, fcfg.product);
+            ok = ok && read_str(fd, fcfg.fingerprint);
+            ok = ok && read_str(fd, fcfg.build_id);
+            fcfg.enabled = true;
+            if (ok && fcfg.has_any_override()) {
+                faker_cfg_ = fcfg;
+                has_faker_ = true;
             }
+        }
+
+        bool r_cg = false;
+        if (ok && read_bool(fd, r_cg) && r_cg) {
+            rog::spoof::AppSpoofConfig cfg;
+            ok = ok && read_str(fd, cfg.package_name);
+            ok = ok && read_str(fd, cfg.cpu_preset);
+            ok = ok && read_str(fd, cfg.gpu_preset);
+            ok = ok && read_bool(fd, cfg.novk);
+            ok = ok && read_bool(fd, cfg.enabled);
+            if (ok && cfg.enabled && (cfg.has_cpu_spoof() || cfg.has_gpu_spoof())) {
+                active_cfg_ = cfg;
+                has_cpu_gpu_ = true;
+            }
+        }
+        ::close(fd);
+
+        if (has_cpu_gpu_ && active_cfg_.has_cpu_spoof()) {
+            rog::spoof::mount_cpuinfo_override(active_cfg_.cpu_preset);
         }
 
         if (!has_faker_ && !has_cpu_gpu_) {
@@ -211,4 +333,5 @@ private:
 };
 
 REGISTER_ZYGISK_MODULE(RogUnifiedZygiskModule)
+REGISTER_ZYGISK_COMPANION(rog_companion_handler)
 #endif
