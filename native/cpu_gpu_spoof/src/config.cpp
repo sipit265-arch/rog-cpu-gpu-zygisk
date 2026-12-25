@@ -47,6 +47,7 @@ bool load_config_for_package(const std::string& package_name, AppSpoofConfig& ou
 }
 
 CpuIdentity resolve_cpu_identity(const std::string& cpu_preset) {
+    if (cpu_preset == "sd8e_ex_g6")   return {"Snapdragon 8 Elite Extreme Gen 6", "Qualcomm", "qcom", "extreme_g6", "sd8e_ex_g6", "Snapdragon 8 Elite Extreme Gen 6", "680", "Snapdragon"};
     if (cpu_preset == "sd8e_g5")      return {"SM8850", "Qualcomm", "qcom", "canoe", "sm8850", "SM8850", "660", "Snapdragon"};
     if (cpu_preset == "sd8e")         return {"SM8750-AB", "Qualcomm", "qcom", "sun", "sm8750", "SM8750", "618", "Snapdragon"};
     if (cpu_preset == "sd8g3")        return {"SM8650", "Qualcomm", "qcom", "pineapple", "sm8650", "SM8650", "557", "Snapdragon"};
@@ -62,11 +63,13 @@ CpuIdentity resolve_cpu_identity(const std::string& cpu_preset) {
     if (cpu_preset == "xring_o1")     return {"Xring O1", "Xiaomi", "xring_o1", "xring_o1", "xring_o1", "Xring O1", "101", "Xring"};
     if (cpu_preset == "xring_o3")     return {"Xring O3", "Xiaomi", "xring_o3", "xring_o3", "xring_o3", "Xring O3", "103", "Xring"};
     if (cpu_preset == "ex2400")       return {"Exynos 2400", "Samsung", "s5e9945", "s5e9945", "s5e9945", "Exynos 2400", "2400", "Exynos"};
+    if (cpu_preset == "a20pro")       return {"Apple A20 Pro", "Apple", "Apple A20 Pro", "t8160", "t8160", "Apple A20 Pro", "8160", "Apple"};
     if (cpu_preset == "a18pro")       return {"Apple A18 Pro", "Apple", "Apple A18 Pro", "t8140", "t8140", "Apple A18 Pro", "8140", "Apple"};
     return {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 }
 
 GpuIdentity resolve_gpu_identity(const std::string& gpu_preset) {
+    if (gpu_preset == "adreno850")       return {"Qualcomm", "Adreno (TM) 850", "Adreno (TM) 850", 0x5143};
     if (gpu_preset == "adreno840")       return {"Qualcomm", "Adreno (TM) 840", "Adreno (TM) 840", 0x5143};
     if (gpu_preset == "adreno830")       return {"Qualcomm", "Adreno (TM) 830", "Adreno (TM) 830", 0x5143};
     if (gpu_preset == "adreno750")       return {"Qualcomm", "Adreno (TM) 750", "Adreno (TM) 750", 0x5143};
@@ -75,6 +78,7 @@ GpuIdentity resolve_gpu_identity(const std::string& gpu_preset) {
     if (gpu_preset == "immortalis_g720") return {"ARM", "Immortalis-G720", "Immortalis-G720", 0x13B5};
     if (gpu_preset == "maleoon920")      return {"Hisilicon", "Maleoon 920", "Maleoon 920", 0x19E5};
     if (gpu_preset == "xclipse940")      return {"Samsung", "Samsung Xclipse 940", "Samsung Xclipse 940", 0x144D};
+    if (gpu_preset == "apple_a20_7c")    return {"Apple", "Apple 7-Core GPU", "Apple 7-Core GPU", 0x106B};
     return {nullptr, nullptr, nullptr, 0};
 }
 
